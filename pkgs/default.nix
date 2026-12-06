@@ -4,5 +4,8 @@
 }:
 {
   nanobrew = callPackage ./nanobrew { };
-  nanobrew-from-source = callPackage ./nanobrew/from-source.nix { inherit zig; };
+  nanobrew-from-source = callPackage ./nanobrew {
+    fromSource = true;
+    inherit zig;
+  };
 }
