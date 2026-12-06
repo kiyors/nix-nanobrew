@@ -57,9 +57,9 @@ The `nanobrew` package also builds for `x86_64-linux` and `aarch64-linux`, but t
 After the rest of the system is activated, as root:
 
 1. `nb init` sets up `/opt/nanobrew` and gives it to `user`/`group`. This only runs on the first activation and when the nanobrew version changes. nanobrew's daily "run `nb update`" check is turned off, since the binary is updated through the flake, and with `telemetry = false` so is its telemetry.
-2. With `autoMigrate`, packages from an existing Homebrew installation are copied over once.
+2. With `autoMigrate`, listed casks that Homebrew installed are moved to nanobrew.
 3. With `onActivation.autoUpdate`, the registry is refreshed (`nb update-registry`). With `onActivation.upgrade`, all formulae and casks are upgraded (`nb upgrade`).
-4. `brews` and `casks` that are not installed yet are installed with `nb bundle install`. When everything is installed, nothing is fetched from the network.
+4. `brews` and `casks` that are not installed yet are installed with `nb bundle install`. When everything is installed, nothing is fetched from the network. With `autoMigrate`, Homebrew's copies of the listed formulae are then removed.
 5. `masApps` that are not installed yet are installed with [`mas`](https://github.com/mas-cli/mas).
 6. With `onActivation.cleanup = "uninstall"`, formulae and casks that are not listed are uninstalled, along with formulae that only they needed.
 
@@ -77,7 +77,7 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `casks` | `[ ]` | Casks. Tap casks are written `user/tap/name`. |
 | `masApps` | `{ }` | Mac App Store apps as `name = id`. Needs an App Store sign-in. Removed entries are not uninstalled. |
 | `masPackage` | `pkgs.mas` | The `mas` package (4.1 or newer). |
-| `autoMigrate` | `false` | Copy packages from an existing Homebrew installation, once. |
+| `autoMigrate` | `false` | Move the listed packages from Homebrew to nanobrew. See [Moving from Homebrew](#moving-from-homebrew). |
 | `telemetry` | `true` | Set to `false` to turn off nanobrew's [download telemetry](https://github.com/justrach/nanobrew#download-telemetry) (`nb telemetry off` and `NANOBREW_NO_TELEMETRY=1`). `true` leaves nanobrew's own setting alone. |
 | `extraEnv` | `{ }` | Extra environment variables for `nb` and `mas` during activation. |
 | `onActivation.autoUpdate` | `false` | Run `nb update-registry`. |
@@ -86,8 +86,17 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `onActivation.failOnError` | `false` | Fail the activation when an install, upgrade or removal fails. |
 | `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells. |
 
-> [!WARNING]
-> `autoMigrate` together with `cleanup = "uninstall"` uninstalls every migrated package that is not in `brews` or `casks`. List what you want to keep first.
+## Moving from Homebrew
+
+With `autoMigrate = true`, the packages in `brews` and `casks` move from Homebrew to nanobrew on the next activation, and Homebrew itself stays installed:
+
+- A listed cask that Homebrew installed is uninstalled with `brew uninstall --cask` and installed with nanobrew. nanobrew will not overwrite an app another tool installed, so Homebrew's copy has to go first. App data and settings are kept (no `--zap`). If nanobrew cannot install the cask, Homebrew reinstalls it, so the app is never lost, and the cask is listed in `/opt/nanobrew/.nix-nanobrew-keep-in-homebrew` so it is not tried again until the nanobrew version changes (or you delete that file).
+- A listed formula is installed with nanobrew, then Homebrew's copy is uninstalled and `brew autoremove` drops its unused dependencies. Homebrew refuses to uninstall a formula other Homebrew formulae still need; those are reported and kept.
+- Packages you did not list stay with Homebrew.
+
+Each package is checked on every activation, so it is fine to leave `autoMigrate` on. Turn off nix-darwin's `homebrew` module (or remove the moved packages from it) first, or it reinstalls them with Homebrew.
+
+`nb migrate` is not used: it only records Homebrew's packages in nanobrew's database, while the files stay in Homebrew.
 
 ## Prebuilt or from source
 

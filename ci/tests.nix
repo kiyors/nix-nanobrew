@@ -68,22 +68,38 @@ let
     };
 in
 {
+  # Uses the Homebrew that GitHub's macOS runners come with.
   migrate = makeTest (
-    { ... }:
+    { lib, ... }:
     {
       imports = [
         (self + "/examples/migrate.nix")
       ];
 
+      nix-nanobrew = {
+        onActivation.failOnError = true;
+        extraEnv.HOMEBREW_NO_AUTO_UPDATE = "1";
+      };
+
       ci.preScript = ''
-        >&2 echo "Creating dummy /opt/homebrew to test migration"
-        sudo mkdir -p /opt/homebrew/Cellar
+        export HOMEBREW_NO_AUTO_UPDATE=1
+        >&2 echo "Installing tree and hiddenbar with Homebrew"
+        /opt/homebrew/bin/brew install tree
+        /opt/homebrew/bin/brew install --cask hiddenbar
       '';
       ci.postScript = ''
-        >&2 echo "Checking nb"
-        which nb
-        nb help
-        test -e /opt/nanobrew/.nix-nanobrew-migrated
+        >&2 echo "Checking that tree moved to nanobrew"
+        test -d /opt/nanobrew/prefix/Cellar/tree
+        test ! -e /opt/homebrew/Cellar/tree
+        /opt/nanobrew/prefix/bin/tree --version
+
+        >&2 echo "Checking that hiddenbar moved to nanobrew"
+        test ! -e /opt/homebrew/Caskroom/hiddenbar
+        nb list --json | jq -e '.packages[] | select(.kind == "cask" and .name == "hiddenbar")'
+
+        >&2 echo "Checking that Homebrew itself is still there"
+        /opt/homebrew/bin/brew --version
+
         >&2 echo "Checking that self-update is blocked"
         if nb update; then
           >&2 echo "nb update should have been blocked"
