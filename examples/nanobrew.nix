@@ -4,6 +4,7 @@
   nix-nanobrew = {
     enable = true;
     # user defaults to system.primaryUser
+    telemetry = false; # opt out of nanobrew's download telemetry
 
     onActivation = {
       cleanup = "uninstall"; # remove formulae and casks that are not listed

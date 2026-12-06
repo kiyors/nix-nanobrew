@@ -7,7 +7,7 @@
 #      marker file, so the recursive chown is not repeated every switch.
 #   2. Optionally, an existing Homebrew installation is migrated once.
 #   3. Optionally, the package registry is refreshed and packages upgraded.
-#   4. `brews` and `casks` are installed with `nb bundle install`.
+#   4. Missing `brews` and `casks` are installed with `nb bundle install`.
 #   5. `masApps` are installed with `mas`.
 #   6. Optionally, formulae and casks not listed are uninstalled.
 #
@@ -24,6 +24,9 @@ let
   inherit (lib) types;
 
   cfg = config.nix-nanobrew;
+
+  # nixpkgs' minimum macOS version (darwinMinVersion).
+  minMacosMajor = 14;
 
   nanobrewRoot = "/opt/nanobrew";
   nanobrewPrefix = "${nanobrewRoot}/prefix";
@@ -73,7 +76,7 @@ let
   );
 
   setupNanobrew = pkgs.writeShellScript "setup-nanobrew" ''
-    # shellcheck disable=SC2034,SC2043,SC2209
+    # shellcheck disable=SC2016,SC2034,SC2043,SC2209
     # No `set -e`: package failures are collected and reported at the end
     # instead of aborting the activation.
     set -uo pipefail
@@ -109,23 +112,19 @@ let
     nb() {
       as_user "$NB" "$@"
     }
-    ${
-      if lib.versionAtLeast (cfg.masPackage.version or "0") "4.1" then
-        ''
-          # mas 4.1+ installs as root and reads the App Store account of the
-          # user it was invoked for through sudo.
-          mas_install() {
-            SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" "$@"
-          }
-        ''
-      else
-        ''
-          # mas before 4.1 installs as the signed-in user.
-          mas_install() {
-            as_user "$MAS" "$@"
-          }
-        ''
+    # mas installs as root and reads the App Store account of the user it
+    # was invoked for through sudo.
+    mas_install() {
+      SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" "$@"
     }
+
+    # nixpkgs needs macOS 14 or newer; fail with a clear message rather
+    # than with broken binaries.
+    MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
+    if [[ "$MACOS_MAJOR" -lt ${toString minMacosMajor} ]]; then
+      >&2 echo "nix-nanobrew: error: macOS ${toString minMacosMajor} or newer is required (this is $(sw_vers -productVersion))"
+      exit 1
+    fi
 
     echo "━━━ nanobrew $NB_VERSION ━━━"
 
@@ -140,6 +139,16 @@ let
       chown -R "$NB_UID:$NB_GID" "${nanobrewRoot}"
       printf '%s\n' "$NB_VERSION" > "${nixMarker}"
     fi
+
+    # nanobrew checks for a new release once a day and tells you to run
+    # `nb update`, which cannot work for a binary in the Nix store. It skips
+    # the check while this timestamp is in the future.
+    as_user /bin/sh -c 'printf 9999999999 > "$1"' sh "${nanobrewRoot}/cache/last_update_check" \
+      || fail "could not disable the nanobrew update check"
+
+    ${lib.optionalString (!cfg.telemetry) ''
+      nb telemetry off >/dev/null || fail "could not turn off nanobrew telemetry"
+    ''}
 
     # 2. Migrate an existing Homebrew installation (once)
     ${lib.optionalString cfg.autoMigrate ''
@@ -170,8 +179,27 @@ let
 
     # 4. Install brews and casks
     ${lib.optionalString (cfg.brews != [ ] || cfg.casks != [ ]) ''
-      echo "Installing brews and casks..."
-      nb bundle install ${nanobrewFile} || fail "some brews or casks failed to install"
+      # Compare short names with what is installed, so a no-op activation
+      # makes no network requests. If listing fails, install everything.
+      if MISSING=$(nb list --json 2>/dev/null | "$JQ" -r \
+        --argjson brews ${lib.escapeShellArg (builtins.toJSON cfg.brews)} \
+        --argjson casks ${lib.escapeShellArg (builtins.toJSON cfg.casks)} '
+          def short: split("/") | last;
+          def installed($kind): [.packages[] | select(.kind == $kind) | .name | short];
+          installed("formula") as $f | installed("cask") as $c
+          | ($brews[] | select(short as $n | $f | index([$n]) | not)),
+            ($casks[] | select(short as $n | $c | index([$n]) | not))
+        '); then
+        :
+      else
+        MISSING="(could not list installed packages)"
+      fi
+      if [[ -n "$MISSING" ]]; then
+        echo "Installing brews and casks: $(tr '\n' ' ' <<<"$MISSING")"
+        nb bundle install ${nanobrewFile} || fail "some brews or casks failed to install"
+      else
+        echo "All brews and casks are installed."
+      fi
     ''}
 
     # 5. Install Mac App Store apps
@@ -346,6 +374,18 @@ in
       };
     };
 
+    telemetry = lib.mkOption {
+      description = ''
+        Whether nanobrew may send its anonymized download telemetry
+        (see <https://github.com/justrach/nanobrew#download-telemetry>).
+        When false, it is turned off with `nb telemetry off` on activation
+        and `NANOBREW_NO_TELEMETRY` is set for every shell. When true, the
+        setting is left as it is.
+      '';
+      type = types.bool;
+      default = true;
+    };
+
     extraEnv = lib.mkOption {
       description = "Extra environment variables for nanobrew and mas during activation.";
       type = types.attrsOf types.str;
@@ -401,8 +441,15 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = pkgs.stdenv.hostPlatform.isDarwin;
-        message = "nix-nanobrew only supports nix-darwin.";
+        assertion = pkgs.stdenv.hostPlatform.isDarwin && pkgs.stdenv.hostPlatform.isAarch64;
+        message = ''
+          nix-nanobrew only supports nix-darwin on Apple Silicon (aarch64-darwin).
+          nixpkgs and nix-darwin dropped Intel Macs after 26.05.
+        '';
+      }
+      {
+        assertion = cfg.masApps == { } || lib.versionAtLeast (cfg.masPackage.version or "0") "4.1";
+        message = "nix-nanobrew.masApps needs mas 4.1 or newer (nix-nanobrew.masPackage).";
       }
       {
         # nix-darwin moved activation to root in
@@ -439,11 +486,17 @@ in
     programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration shellInit;
     programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration shellInit;
     programs.fish.interactiveShellInit = lib.mkIf cfg.enableFishIntegration ''
-      fish_add_path --prepend ${nanobrewPrefix}/bin
+      fish_add_path --global --prepend ${nanobrewPrefix}/bin
     '';
 
     environment.systemPackages = [ cfg.package ];
-    environment.variables.NANOBREW_PREFIX = nanobrewPrefix;
+    environment.variables = {
+      NANOBREW_PREFIX = nanobrewPrefix;
+    }
+    // lib.optionalAttrs (!cfg.telemetry) { NANOBREW_NO_TELEMETRY = "1"; };
+
+    # Also applies to nb during activation.
+    nix-nanobrew.extraEnv = lib.mkIf (!cfg.telemetry) { NANOBREW_NO_TELEMETRY = "1"; };
 
     system.activationScripts.postActivation.text = lib.mkAfter ''
       ${setupNanobrew}

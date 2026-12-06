@@ -36,15 +36,15 @@ jobs:
       - name: Evaluate all systems
         run: |
           nix flake check --all-systems --no-build
-          nix eval --json .#githubActions.checks \
-            --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: t: t.drvPath))' >/dev/null
+          nix eval --json .#ciScripts --apply 'builtins.mapAttrs (_: t: t.drvPath)' >/dev/null
 
       - name: Generate test matrix
         id: matrix
-        run: echo "matrix=$(nix eval --json .#githubActions.matrix)" >> "$GITHUB_OUTPUT"
+        run: echo "matrix=$(nix eval --json .#ciMatrix)" >> "$GITHUB_OUTPUT"
 
   # Builds both packages natively on each platform. The install check runs
-  # the binary, so this proves every release asset actually starts.
+  # the binary, so this proves every release asset actually starts. Intel
+  # Macs are not supported (nixpkgs dropped x86_64-darwin after 26.05).
   build:
     name: Build (${{ matrix.system }})
     needs: lint
@@ -54,8 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: aarch64-darwin, os: macos-latest }
-          - { system: x86_64-darwin, os: macos-15-intel }
+          - { system: aarch64-darwin, os: macos-15 }
           - { system: x86_64-linux, os: ubuntu-latest }
           - { system: aarch64-linux, os: ubuntu-24.04-arm }
     steps:
@@ -66,9 +65,10 @@ jobs:
       - name: Build prebuilt and from-source nanobrew
         run: nix build -L .#packages.${{ matrix.system }}.nanobrew .#packages.${{ matrix.system }}.nanobrew-from-source
 
-  # Activates real nix-darwin systems with nix-nanobrew on macOS runners.
+  # Activates real nix-darwin systems with nix-nanobrew on the oldest and
+  # newest Apple Silicon macOS runners (see ci/flake.nix).
   test:
-    name: ${{ matrix.name }} (${{ matrix.system }})
+    name: ${{ matrix.name }} (${{ matrix.os }})
     needs: lint
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45

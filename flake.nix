@@ -19,8 +19,10 @@
     let
       inherit (nixpkgs) lib;
 
+      # Intel Macs (x86_64-darwin) are not supported: nixpkgs 26.05 was the
+      # last release to support them, and nix-darwin dropped them too.
+      # Linux is only supported for the nanobrew package itself.
       supportedSystems = [
-        "x86_64-darwin"
         "aarch64-darwin"
         "x86_64-linux"
         "aarch64-linux"
@@ -113,6 +115,11 @@
         }
       );
 
-      inherit (ci) devShells ciTests githubActions;
+      inherit (ci)
+        devShells
+        ciTests
+        ciScripts
+        ciMatrix
+        ;
     };
 }

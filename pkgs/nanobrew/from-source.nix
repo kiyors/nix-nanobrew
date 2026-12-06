@@ -58,6 +58,10 @@ stdenv.mkDerivation {
     changelog = "https://github.com/justrach/nanobrew/releases/tag/v${sources.version}";
     license = lib.licenses.asl20;
     mainProgram = "nb";
-    platforms = lib.platforms.darwin ++ lib.platforms.linux;
+    platforms = [
+      "aarch64-darwin"
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
   };
 }

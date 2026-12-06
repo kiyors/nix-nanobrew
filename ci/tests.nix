@@ -5,9 +5,8 @@
 }:
 
 let
-  inherit (pkgs) lib system;
-
-  tools = self.packages.${pkgs.system};
+  inherit (pkgs) lib;
+  inherit (pkgs.stdenv.hostPlatform) system;
 
   makeTest =
     module:
@@ -70,13 +69,13 @@ let
 in
 {
   migrate = makeTest (
-    { pkgs, config, ... }:
+    { ... }:
     {
       imports = [
         (self + "/examples/migrate.nix")
       ];
 
-      ci.preScript = lib.optionalString pkgs.stdenv.hostPlatform.isAarch64 ''
+      ci.preScript = ''
         >&2 echo "Creating dummy /opt/homebrew to test migration"
         sudo mkdir -p /opt/homebrew/Cellar
       '';

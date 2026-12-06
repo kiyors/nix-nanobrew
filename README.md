@@ -4,6 +4,18 @@
 
 It does the job of [nix-homebrew](https://github.com/zhaofengli/nix-homebrew) and nix-darwin's `homebrew` module together: it installs a pinned `nb`, sets up `/opt/nanobrew`, and installs your formulae, casks and Mac App Store apps on every `darwin-rebuild switch`.
 
+## Requirements
+
+| | Supported |
+|---|---|
+| Mac | Apple Silicon (`aarch64-darwin`) |
+| macOS | 14 Sonoma or newer |
+| nixpkgs / nix-darwin | 26.11 and unstable (tested in CI); 26.05 until it goes out of support |
+
+Intel Macs (`x86_64-darwin`) are not supported. nixpkgs 26.05 was the last release to support them, and nix-darwin dropped them at the same time. macOS 14 is the oldest version nixpkgs itself supports. The activation stops with an error on anything older.
+
+The `nanobrew` package also builds for `x86_64-linux` and `aarch64-linux`, but the module is nix-darwin only.
+
 ## Quick start
 
 ```nix
@@ -44,10 +56,10 @@ It does the job of [nix-homebrew](https://github.com/zhaofengli/nix-homebrew) an
 
 After the rest of the system is activated, as root:
 
-1. `nb init` sets up `/opt/nanobrew` and gives it to `user`/`group`. This only runs on the first activation and when the nanobrew version changes.
+1. `nb init` sets up `/opt/nanobrew` and gives it to `user`/`group`. This only runs on the first activation and when the nanobrew version changes. nanobrew's daily "run `nb update`" check is turned off, since the binary is updated through the flake, and with `telemetry = false` so is its telemetry.
 2. With `autoMigrate`, packages from an existing Homebrew installation are copied over once.
 3. With `onActivation.autoUpdate`, the registry is refreshed (`nb update-registry`). With `onActivation.upgrade`, all formulae and casks are upgraded (`nb upgrade`).
-4. `brews` and `casks` are installed with `nb bundle install`.
+4. `brews` and `casks` that are not installed yet are installed with `nb bundle install`. When everything is installed, nothing is fetched from the network.
 5. `masApps` that are not installed yet are installed with [`mas`](https://github.com/mas-cli/mas).
 6. With `onActivation.cleanup = "uninstall"`, formulae and casks that are not listed are uninstalled, along with formulae that only they needed.
 
@@ -64,8 +76,9 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `brews` | `[ ]` | Formulae. Tap formulae are written `user/tap/name`. |
 | `casks` | `[ ]` | Casks. Tap casks are written `user/tap/name`. |
 | `masApps` | `{ }` | Mac App Store apps as `name = id`. Needs an App Store sign-in. Removed entries are not uninstalled. |
-| `masPackage` | `pkgs.mas` | The `mas` package. mas 4.1 and newer install as root, older versions as `user`. |
+| `masPackage` | `pkgs.mas` | The `mas` package (4.1 or newer). |
 | `autoMigrate` | `false` | Copy packages from an existing Homebrew installation, once. |
+| `telemetry` | `true` | Set to `false` to turn off nanobrew's [download telemetry](https://github.com/justrach/nanobrew#download-telemetry) (`nb telemetry off` and `NANOBREW_NO_TELEMETRY=1`). `true` leaves nanobrew's own setting alone. |
 | `extraEnv` | `{ }` | Extra environment variables for `nb` and `mas` during activation. |
 | `onActivation.autoUpdate` | `false` | Run `nb update-registry`. |
 | `onActivation.upgrade` | `false` | Run `nb upgrade` (formulae and casks) and `mas upgrade` for `masApps`. |
@@ -103,6 +116,16 @@ In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) p
 
 Both can be enabled at once: nix-nanobrew skips nix-darwin's Homebrew check. nanobrew normally links `/opt/homebrew` to its own prefix, because some bottles have that path built in. When Homebrew owns `/opt/homebrew`, those bottles see Homebrew's files instead, and nix-nanobrew prints a warning.
 
+## Uninstalling
+
+Set `nix-nanobrew.enable = false` and switch. That removes `nb` and the shell integration, but leaves `/opt/nanobrew` and the apps it installed. To remove those too, uninstall the casks first (`nb remove --cask <name>`, or switch once with `brews = [ ]`, `casks = [ ]` and `cleanup = "uninstall"`), then:
+
+```sh
+sudo rm -rf /opt/nanobrew
+# Only if they point into /opt/nanobrew:
+sudo rm /opt/nb /opt/homebrew
+```
+
 ## Development
 
 ```sh
@@ -111,7 +134,7 @@ nix fmt              # format all Nix files
 nix flake check      # formatting, shellcheck, actionlint and the package build
 ```
 
-CI runs those checks, evaluates every system, builds both packages natively on macOS (Apple Silicon and Intel) and Linux (x86_64 and ARM), and activates real nix-darwin systems with nix-nanobrew against nixpkgs unstable and 25.11.
+CI runs those checks, evaluates every system and test, builds both packages natively on Apple Silicon macOS and on Linux (x86_64 and ARM), and activates real nix-darwin systems with nix-nanobrew against nixpkgs and nix-darwin unstable and 26.11, on macOS 15 and macOS 26 runners. Supported releases are listed in [`ci/flake.nix`](ci/flake.nix).
 
 Pull requests opened by the update workflow with the default `GITHUB_TOKEN` do not start CI. Add a fine-grained token with contents and pull-requests write access as the `UPDATE_TOKEN` repository secret to fix that.
 

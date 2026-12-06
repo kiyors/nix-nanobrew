@@ -2,15 +2,17 @@
 {
   inputs = {
     nixpkgs_unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixpkgs_25_11.url = "github:NixOS/nixpkgs/nixos-25.11";
+    nixpkgs_26_11.url = "github:NixOS/nixpkgs/nixos-26.11";
 
-    nix-darwin_unstable.url = "github:nix-darwin/nix-darwin";
-    nix-darwin_25_11.url = "github:nix-darwin/nix-darwin/nix-darwin-25.11";
-
-    nix-github-actions = {
-      url = "github:nix-community/nix-github-actions";
+    nix-darwin_unstable = {
+      url = "github:nix-darwin/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs_unstable";
     };
+    nix-darwin_26_11 = {
+      url = "github:nix-darwin/nix-darwin/nix-darwin-26.11";
+      inputs.nixpkgs.follows = "nixpkgs_26_11";
+    };
+
     flake-compat = {
       url = "github:edolstra/flake-compat";
       flake = false;
@@ -21,98 +23,88 @@
     let
       inherit (inputs.nixpkgs_unstable) lib;
 
-      supportedSystems = [
-        "x86_64-darwin"
-        "aarch64-darwin"
-        "x86_64-linux"
-        "aarch64-linux"
-      ];
+      # nix-darwin tests only run on Apple Silicon: nixpkgs and nix-darwin
+      # dropped Intel Macs after 26.05.
+      testSystem = "aarch64-darwin";
 
+      # The supported nixpkgs/nix-darwin releases. Keep the newest stable
+      # release here; drop a release when it goes out of support.
       releases = {
         "unstable" = {
           nixpkgs = inputs.nixpkgs_unstable;
           nix-darwin = inputs.nix-darwin_unstable;
         };
-        "25.11" = {
-          nixpkgs = inputs.nixpkgs_25_11;
-          nix-darwin = inputs.nix-darwin_25_11;
+        "26.11" = {
+          nixpkgs = inputs.nixpkgs_26_11;
+          nix-darwin = inputs.nix-darwin_26_11;
         };
       };
 
-      githubPlatforms = {
-        "aarch64-darwin" = "macos-26";
-        # A real Intel runner: x86_64-darwin on Apple Silicon would only
-        # test Rosetta, and is slow.
-        "x86_64-darwin" = "macos-15-intel";
-        "x86_64-linux" = "ubuntu-latest";
-        "aarch64-linux" = "ubuntu-latest";
-      };
+      # The oldest and newest macOS versions GitHub has Apple Silicon
+      # runners for. nixpkgs itself needs macOS 14 or newer.
+      macosRunners = [
+        "macos-15"
+        "macos-26"
+      ];
 
-      matrix =
-        let
-          names = {
-            release = builtins.attrNames releases;
-            test = builtins.attrNames (
-              import ./tests.nix {
-                self = null;
-                pkgs = null;
-                nix-darwin = null;
-              }
-            );
-          };
-        in
-        lib.pipe names [
-          lib.cartesianProduct
-          (map (setup: {
-            name = "${setup.test}-${setup.release}";
-            value = setup;
-          }))
-          lib.listToAttrs
-        ];
+      testNames = builtins.attrNames (
+        import ./tests.nix {
+          self = null;
+          pkgs = null;
+          nix-darwin = null;
+        }
+      );
+
+      # Build-only tests do not depend on the macOS version.
+      buildOnlyTests = [ "example" ];
 
       forAllSystems =
-        f: lib.genAttrs supportedSystems (system: f inputs.nixpkgs_unstable.legacyPackages.${system});
+        systems: f: lib.genAttrs systems (system: f inputs.nixpkgs_unstable.legacyPackages.${system});
 
       makeCi =
         { self, ... }:
         let
-          assembleTest =
-            {
-              system,
-              release,
-              test,
-            }:
-            let
-              inputs' = releases.${release};
-              pkgs = inputs'.nixpkgs.legacyPackages.${system};
-              tests = import ./tests.nix {
-                inherit self pkgs;
-                inherit (inputs') nix-darwin;
-              };
-            in
-            tests.${test};
-
-          ciTests = lib.genAttrs supportedSystems (
-            system:
-            if lib.hasSuffix "-linux" system then
-              { }
-            # nix-darwin tests only run on darwin
-            else
-              lib.mapAttrs (
-                name:
-                { release, test }:
-                assembleTest {
-                  inherit system release test;
-                }
-              ) matrix
+          ciTests = lib.listToAttrs (
+            lib.mapCartesianProduct
+              (
+                { test, release }:
+                let
+                  inputs' = releases.${release};
+                  tests = import ./tests.nix {
+                    inherit self;
+                    inherit (inputs') nix-darwin;
+                    pkgs = inputs'.nixpkgs.legacyPackages.${testSystem};
+                  };
+                in
+                lib.nameValuePair "${test}-${release}" tests.${test}
+              )
+              {
+                test = testNames;
+                release = builtins.attrNames releases;
+              }
           );
-          ciScripts = lib.mapAttrs (
-            system: tests: lib.mapAttrs (name: test: test.config.system.build.ci-script) tests
-          ) ciTests;
+
+          ciScripts = lib.mapAttrs (_: test: test.config.system.build.ci-script) ciTests;
+
+          # GitHub Actions matrix: every test on every macOS runner, except
+          # build-only tests, which run once.
+          ciMatrix.include = lib.concatLists (
+            lib.mapAttrsToList (
+              name: _:
+              let
+                test = lib.head (lib.splitString "-" name);
+                runners = if lib.elem test buildOnlyTests then [ (lib.last macosRunners) ] else macosRunners;
+              in
+              map (os: {
+                inherit name os;
+                attr = "ciScripts.\"${name}\"";
+              }) runners
+            ) ciScripts
+          );
         in
         {
-          inherit ciTests;
-          devShells = forAllSystems (pkgs: {
+          inherit ciTests ciScripts ciMatrix;
+          devShells = forAllSystems [ "aarch64-darwin" "x86_64-linux" "aarch64-linux" ] (pkgs: {
             default = pkgs.mkShell {
               nativeBuildInputs = with pkgs; [
                 nixfmt-tree
@@ -123,10 +115,6 @@
               ];
             };
           });
-          githubActions = inputs.nix-github-actions.lib.mkGithubMatrix {
-            checks = ciScripts;
-            platforms = githubPlatforms;
-          };
         };
     in
     {

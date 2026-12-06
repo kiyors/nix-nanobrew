@@ -73,8 +73,7 @@ jobs:
       - name: Check
         run: |
           nix flake check -L
-          nix eval --json .#githubActions.checks \
-            --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: t: t.drvPath))' >/dev/null
+          nix eval --json .#ciScripts --apply 'builtins.mapAttrs (_: t: t.drvPath)' >/dev/null
 
       - uses: peter-evans/create-pull-request@v8
         with:

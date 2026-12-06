@@ -50,10 +50,10 @@ if [[ "$CURRENT" == "$VERSION" && "${FORCE:-0}" != "1" ]]; then
   exit 0
 fi
 
-# Nix system -> release asset name
+# Nix system -> release asset name. Intel Macs are not supported (nixpkgs
+# dropped x86_64-darwin after 26.05).
 declare -A ASSETS=(
   [aarch64-darwin]="nb-arm64-apple-darwin.tar.gz"
-  [x86_64-darwin]="nb-x86_64-apple-darwin.tar.gz"
   [aarch64-linux]="nb-aarch64-linux.tar.gz"
   [x86_64-linux]="nb-x86_64-linux.tar.gz"
 )
