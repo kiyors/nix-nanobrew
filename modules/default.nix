@@ -57,7 +57,18 @@ let
     PATH="''${PATH%:}"
     export PATH="$_nb_bin''${PATH:+:$PATH}"
     unset _nb_bin
+    if [ -d "${nanobrewPrefix}/share/man" ]; then
+      export MANPATH="${nanobrewPrefix}/share/man:''${MANPATH:-}"
+    fi
   '';
+
+  zshShellInit =
+    shellInit
+    + ''
+      if [ -d "${nanobrewPrefix}/share/zsh/site-functions" ]; then
+        fpath=("${nanobrewPrefix}/share/zsh/site-functions" $fpath)
+      fi
+    '';
 
   # Short names of the packages nix-darwin's homebrew module also installs,
   # to warn about packages managed by both.
@@ -86,11 +97,16 @@ let
 
     NB=${lib.escapeShellArg "${cfg.package}/bin/nb"}
     JQ=${lib.escapeShellArg (lib.getExe pkgs.jq)}
-    MAS=${lib.escapeShellArg "${cfg.masPackage}/bin/mas"}
+    ${lib.optionalString (cfg.masApps != { }) ''
+      MAS=${lib.escapeShellArg "${cfg.masPackage}/bin/mas"}
+    ''}
     BREW=${lib.escapeShellArg "${homebrewPrefix}/bin/brew"}
     NB_USER=${lib.escapeShellArg cfg.user}
     NB_GROUP=${lib.escapeShellArg cfg.group}
     NB_VERSION=${lib.escapeShellArg (cfg.package.version or "unknown")}
+
+    BUNDLE_FILE=""
+    trap 'rm -f "''${BUNDLE_FILE:-}"' EXIT
 
     FAILURES=()
     fail() {
@@ -114,11 +130,13 @@ let
     nb() {
       as_user "$NB" "$@"
     }
-    # mas installs as root and reads the App Store account of the user it
-    # was invoked for through sudo.
-    mas_install() {
-      SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" "$@"
-    }
+    ${lib.optionalString (cfg.masApps != { }) ''
+      # mas installs as root and reads the App Store account of the user it
+      # was invoked for through sudo.
+      mas_install() {
+        SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" "$@"
+      }
+    ''}
 
     # nixpkgs needs macOS 14 or newer; fail with a clear message rather
     # than with broken binaries.
@@ -158,15 +176,22 @@ let
       nb list --json 2>/dev/null | "$JQ" -r '.packages[] | select(.kind == "cask") | .name | split("/") | last'
     }
 
+    NB_CASKS_LOADED=0
+    NB_CASKS=""
+
     # 2. Move listed casks from Homebrew to nanobrew
     ${lib.optionalString (cfg.autoMigrate && cfg.casks != [ ]) ''
       if [[ -x "$BREW" ]]; then
-        NB_CASKS=$(nb_casks) || NB_CASKS=""
+        if NB_CASKS=$(nb_casks); then
+          NB_CASKS_LOADED=1
+        else
+          NB_CASKS=""
+        fi
         for cask in ${lib.escapeShellArgs cfg.casks}; do
           short="''${cask##*/}"
           [[ -d "${homebrewPrefix}/Caskroom/$short" ]] || continue
-          grep -qx "$short" <<<"$NB_CASKS" && continue
-          if grep -qx "$short" "${keepInHomebrewFile}" 2>/dev/null; then
+          grep -Fqx -- "$short" <<<"$NB_CASKS" && continue
+          if grep -Fqx -- "$short" "${keepInHomebrewFile}" 2>/dev/null; then
             echo "Keeping $cask with Homebrew: nanobrew could not install it (listed in ${keepInHomebrewFile})."
             continue
           fi
@@ -189,7 +214,9 @@ let
             fail "could not uninstall $cask with Homebrew; it stays with Homebrew"
             continue
           fi
-          if ! nb install --cask "$cask"; then
+          if nb install --cask "$cask"; then
+            NB_CASKS_LOADED=0
+          else
             fail "nanobrew could not install $cask; reinstalling it with Homebrew and keeping it there"
             printf '%s\n' "$short" >> "${keepInHomebrewFile}"
             as_user "$BREW" install --cask "$cask" || fail "could not reinstall $cask with Homebrew"
@@ -217,9 +244,11 @@ let
       for brew in ${lib.escapeShellArgs cfg.brews}; do
         [[ -d "${nanobrewPrefix}/Cellar/''${brew##*/}" ]] || BUNDLE+="brew \"$brew\""$'\n'
       done
-      NB_CASKS=$(nb_casks) || NB_CASKS=""
+      if [[ "$NB_CASKS_LOADED" -eq 0 ]]; then
+        NB_CASKS=$(nb_casks) || NB_CASKS=""
+      fi
       for cask in ${lib.escapeShellArgs cfg.casks}; do
-        grep -qx "''${cask##*/}" <<<"$NB_CASKS" && continue
+        grep -Fqx -- "''${cask##*/}" <<<"$NB_CASKS" && continue
         ${lib.optionalString cfg.autoMigrate ''
           # Could not be moved from Homebrew (reported above); nanobrew
           # would refuse to overwrite Homebrew's app.
@@ -239,6 +268,7 @@ let
         chmod 644 "$BUNDLE_FILE"
         nb bundle install "$BUNDLE_FILE" || fail "some brews or casks failed to install"
         rm -f "$BUNDLE_FILE"
+        BUNDLE_FILE=""
       else
         echo "All brews and casks are installed."
       fi
@@ -272,7 +302,7 @@ let
       INSTALLED_MAS=$(as_user "$MAS" list 2>/dev/null | awk '{ print $1 }') || true
       ${lib.concatStrings (
         lib.mapAttrsToList (name: id: ''
-          if ! grep -qx ${toString id} <<<"$INSTALLED_MAS"; then
+          if ! grep -Fqx -- ${toString id} <<<"$INSTALLED_MAS"; then
             echo ${lib.escapeShellArg "Installing ${name} (${toString id})..."}
             # `install` covers apps already owned; `purchase` gets free ones.
             if ! mas_install install ${toString id} && ! mas_install purchase ${toString id}; then
@@ -560,13 +590,19 @@ in
     '';
 
     programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration (lib.mkAfter shellInit);
-    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration (lib.mkAfter shellInit);
+    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration (lib.mkAfter zshShellInit);
     programs.fish.interactiveShellInit = lib.mkIf cfg.enableFishIntegration (
       lib.mkAfter ''
         fish_add_path --global --prepend --move ${nanobrewPrefix}/bin
+        if test -d ${nanobrewPrefix}/share/fish/vendor_completions.d
+          if not contains ${nanobrewPrefix}/share/fish/vendor_completions.d $fish_complete_path
+            set --global --prepend fish_complete_path ${nanobrewPrefix}/share/fish/vendor_completions.d
+          end
+        end
       ''
     );
 
+    environment.systemPath = [ "${nanobrewPrefix}/bin" ];
     environment.systemPackages = [ cfg.package ];
     environment.variables = {
       NANOBREW_PREFIX = nanobrewPrefix;

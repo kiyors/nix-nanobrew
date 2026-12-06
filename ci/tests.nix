@@ -114,6 +114,7 @@ in
     {
       nix-nanobrew = {
         enable = true;
+        telemetry = false;
         brews = [ "jq" ];
         onActivation.cleanup = "uninstall";
         onActivation.cleanupCache = true;
@@ -124,6 +125,16 @@ in
         >&2 echo "Checking that jq was installed"
         /opt/nanobrew/prefix/bin/jq --version
 
+        >&2 echo "Checking that telemetry opt-out is set"
+        /bin/zsh -ic 'test "$NANOBREW_NO_TELEMETRY" = "1"'
+
+        >&2 echo "Checking that nanobrew precedes Homebrew on PATH in interactive zsh"
+        /bin/zsh -ic '
+          nb_pos=''${PATH%%/opt/nanobrew/prefix/bin*}
+          hb_pos=''${PATH%%/opt/homebrew/bin*}
+          test ''${#nb_pos} -lt ''${#hb_pos}
+        '
+
         >&2 echo "Installing an unlisted formula, then re-activating"
         nb install tree
         sudo "${config.system.build.toplevel}/activate"
@@ -131,6 +142,10 @@ in
           >&2 echo "tree should have been removed"
           exit 1
         fi
+        /opt/nanobrew/prefix/bin/jq --version
+
+        >&2 echo "Checking idempotent re-activation"
+        sudo "${config.system.build.toplevel}/activate"
         /opt/nanobrew/prefix/bin/jq --version
       '';
     }

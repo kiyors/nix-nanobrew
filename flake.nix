@@ -66,6 +66,15 @@
         default = nix-nanobrew-module;
       };
 
+      overlays =
+        let
+          overlay = _final: prev: mkPackages prev.stdenv.hostPlatform.system;
+        in
+        {
+          nanobrew = overlay;
+          default = overlay;
+        };
+
       packages = forAllSystems (
         system:
         let
@@ -90,7 +99,7 @@
 
           formatting = pkgs.runCommandLocal "check-formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
             cd ${self}
-            find . -name '*.nix' -not -path './nix-homebrew/*' -print0 | xargs -0 nixfmt --check
+            find . -name '*.nix' -print0 | xargs -0 nixfmt --check
             touch $out
           '';
 

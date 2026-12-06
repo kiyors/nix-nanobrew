@@ -86,7 +86,7 @@ A failure in steps 2–7 is listed at the end of the output but does not stop th
 | `onActivation.cleanup` | `"none"` | `"uninstall"` removes formulae and casks that are not listed. |
 | `onActivation.cleanupCache` | `false` | Run `nb cleanup` at the end: deletes downloaded bottles and casks, cached API data and unused store entries. Installed packages are not touched. |
 | `onActivation.failOnError` | `false` | Fail the activation when an install, upgrade or removal fails. |
-| `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells, after other shell setup, so it also comes before Homebrew's `brew shellenv`. |
+| `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` (plus manpages and zsh/fish completions) in interactive shells, after other shell setup, so it also comes before Homebrew's `brew shellenv`. `/opt/nanobrew/prefix/bin` is also added to `environment.systemPath`. |
 
 ## Moving from Homebrew
 

@@ -26,6 +26,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: samueldr/lix-gha-installer-action@v2026-06-15
+      - uses: DeterminateSystems/magic-nix-cache-action@main
 
       # Formatting, shellcheck, actionlint and the Linux package build.
       - name: nix flake check
@@ -62,6 +63,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: samueldr/lix-gha-installer-action@v2026-06-15
+      - uses: DeterminateSystems/magic-nix-cache-action@main
       - name: Build prebuilt and from-source nanobrew
         run: nix build -L .#packages.${{ matrix.system }}.nanobrew .#packages.${{ matrix.system }}.nanobrew-from-source
 
@@ -80,6 +82,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: samueldr/lix-gha-installer-action@v2026-06-15
+      - uses: DeterminateSystems/magic-nix-cache-action@main
 
       - name: Set up /run for nix-darwin
         run: |
