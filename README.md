@@ -90,8 +90,9 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 
 With `autoMigrate = true`, the packages in `brews` and `casks` move from Homebrew to nanobrew on the next activation, and Homebrew itself stays installed:
 
-- A listed cask that Homebrew installed is uninstalled with `brew uninstall --cask` and installed with nanobrew. nanobrew will not overwrite an app another tool installed, so Homebrew's copy has to go first. App data and settings are kept (no `--zap`). If nanobrew cannot install the cask, Homebrew reinstalls it, so the app is never lost, and the cask is listed in `/opt/nanobrew/.nix-nanobrew-keep-in-homebrew` so it is not tried again until the nanobrew version changes (or you delete that file).
+- A listed cask that Homebrew installed, and that nanobrew can install something from, is uninstalled with `brew uninstall --cask` and installed with nanobrew. nanobrew will not overwrite an app another tool installed, so Homebrew's copy has to go first. App data and settings are kept (no `--zap`). If nanobrew cannot install the cask, Homebrew reinstalls it, so the app is never lost, and the cask is listed in `/opt/nanobrew/.nix-nanobrew-keep-in-homebrew` so it is not tried again until the nanobrew version changes (or you delete that file).
 - A listed formula is installed with nanobrew, then Homebrew's copy is uninstalled and `brew autoremove` drops its unused dependencies. Homebrew refuses to uninstall a formula other Homebrew formulae still need; those are reported and kept.
+- A cask nanobrew does not know, or none of whose artifacts it supports (for example a `command_wrapper` CLI before nanobrew 0.1.217), stays with Homebrew and is reported.
 - Packages you did not list stay with Homebrew.
 
 Each package is checked on every activation, so it is fine to leave `autoMigrate` on. Turn off nix-darwin's `homebrew` module (or remove the moved packages from it) first, or it reinstalls them with Homebrew.
@@ -123,7 +124,7 @@ In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) p
 
 ## Using it next to nix-homebrew
 
-Both can be enabled at once: nix-nanobrew skips nix-darwin's Homebrew check. nanobrew normally links `/opt/homebrew` to its own prefix, because some bottles have that path built in. When Homebrew owns `/opt/homebrew`, those bottles see Homebrew's files instead, and nix-nanobrew prints a warning.
+Both can be enabled at once: nix-nanobrew skips nix-darwin's Homebrew check. nanobrew normally links `/opt/homebrew` to its own prefix, because some bottles have that path built in. When Homebrew owns `/opt/homebrew`, those bottles see Homebrew's files instead (`nb init` notes this when it runs).
 
 ## Uninstalling
 

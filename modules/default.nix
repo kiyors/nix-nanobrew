@@ -166,8 +166,16 @@ let
           fi
           # nanobrew will not overwrite an app another tool installed, so
           # Homebrew's copy goes first (app data is kept: no --zap).
-          if ! nb info --cask "$cask" >/dev/null 2>&1; then
+          # Only move a cask nanobrew can install something from: a cask it
+          # does not know, or whose artifacts it does not support (for example
+          # command wrappers before nanobrew 0.1.217), stays with Homebrew.
+          if ! INSTALLABLE=$(nb info --cask --json "$cask" 2>/dev/null \
+            | "$JQ" -r '[.packages[0].artifacts[]?.type | select(. != "uninstall")] | length'); then
             fail "not moving $cask from Homebrew: nanobrew does not know this cask"
+            continue
+          fi
+          if [[ "$INSTALLABLE" == "0" ]]; then
+            fail "not moving $cask from Homebrew: nanobrew cannot install any of its artifacts"
             continue
           fi
           echo "Moving cask $cask from Homebrew to nanobrew..."
@@ -521,16 +529,10 @@ in
       }
     ];
 
-    warnings =
-      lib.optional ((config.homebrew.enable or false) && overlap != [ ]) ''
-        nix-nanobrew: these packages are in both homebrew and nix-nanobrew:
-        ${lib.concatStringsSep ", " overlap}. Install each with only one of them.
-      ''
-      ++ lib.optional (config.nix-homebrew.enable or false) ''
-        nix-nanobrew: nix-homebrew is also enabled, so /opt/homebrew belongs to
-        Homebrew. nanobrew normally links /opt/homebrew to its own prefix for
-        bottles with hardcoded paths; those bottles will see Homebrew's files.
-      '';
+    warnings = lib.optional ((config.homebrew.enable or false) && overlap != [ ]) ''
+      nix-nanobrew: these packages are in both homebrew and nix-nanobrew:
+      ${lib.concatStringsSep ", " overlap}. Install each with only one of them.
+    '';
 
     programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration shellInit;
     programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration shellInit;
