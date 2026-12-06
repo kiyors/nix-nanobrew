@@ -225,8 +225,11 @@ let
         echo "Installing:"
         printf '%s' "$BUNDLE" | sed 's/^/  /'
         # Names are validated by the module, so quoting them is enough.
-        BUNDLE_FILE=$(mktemp -t nix-nanobrew)
+        # Activation runs as root, whose temporary directory the user
+        # cannot read, so the file goes into nanobrew's own cache.
+        BUNDLE_FILE=$(mktemp "${nanobrewRoot}/cache/nix-nanobrew-bundle.XXXXXX")
         printf '%s' "$BUNDLE" > "$BUNDLE_FILE"
+        chown "$NB_UID:$NB_GID" "$BUNDLE_FILE"
         chmod 644 "$BUNDLE_FILE"
         nb bundle install "$BUNDLE_FILE" || fail "some brews or casks failed to install"
         rm -f "$BUNDLE_FILE"
