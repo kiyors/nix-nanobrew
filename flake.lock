@@ -16,22 +16,6 @@
         "type": "github"
       }
     },
-    "nanobrew-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1777361864,
-        "narHash": "sha256-A3Eglpu7eARbeVDD95MkZp3DruNc4wNS8yR3A1gY0+0=",
-        "owner": "justrach",
-        "repo": "nanobrew",
-        "rev": "402a845b95d83e3cabe440c246636f2e79e88a47",
-        "type": "github"
-      },
-      "original": {
-        "owner": "justrach",
-        "repo": "nanobrew",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1776877367,
@@ -50,7 +34,6 @@
     },
     "root": {
       "inputs": {
-        "nanobrew-src": "nanobrew-src",
         "nixpkgs": "nixpkgs",
         "zig-overlay": "zig-overlay"
       }

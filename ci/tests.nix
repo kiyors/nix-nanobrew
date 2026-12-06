@@ -84,6 +84,38 @@ in
         >&2 echo "Checking nb"
         which nb
         nb help
+        test -e /opt/nanobrew/.nix-nanobrew-migrated
+        >&2 echo "Checking that self-update is blocked"
+        if nb update; then
+          >&2 echo "nb update should have been blocked"
+          exit 1
+        fi
+      '';
+    }
+  );
+
+  packages = makeTest (
+    { config, ... }:
+    {
+      nix-nanobrew = {
+        enable = true;
+        brews = [ "jq" ];
+        onActivation.cleanup = "uninstall";
+        onActivation.failOnError = true;
+      };
+
+      ci.postScript = ''
+        >&2 echo "Checking that jq was installed"
+        /opt/nanobrew/prefix/bin/jq --version
+
+        >&2 echo "Installing an unlisted formula, then re-activating"
+        nb install tree
+        sudo "${config.system.build.toplevel}/activate"
+        if nb list | grep -q '^tree'; then
+          >&2 echo "tree should have been removed"
+          exit 1
+        fi
+        /opt/nanobrew/prefix/bin/jq --version
       '';
     }
   );

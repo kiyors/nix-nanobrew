@@ -15,10 +15,6 @@
       url = "github:edolstra/flake-compat";
       flake = false;
     };
-    zig-overlay = {
-      url = "github:mitchellh/zig-overlay";
-      inputs.nixpkgs.follows = "nixpkgs_unstable";
-    };
   };
   outputs =
     inputs:
@@ -76,7 +72,7 @@
         f: lib.genAttrs supportedSystems (system: f inputs.nixpkgs_unstable.legacyPackages.${system});
 
       makeCi =
-        { self, nanobrew-src }:
+        { self, ... }:
         let
           assembleTest =
             {
@@ -114,22 +110,15 @@
         in
         {
           inherit ciTests;
-          packages = forAllSystems (
-            pkgs:
-            pkgs.callPackage (self + "/pkgs") {
-              inherit nanobrew-src;
-              zig = inputs.zig-overlay.packages.${pkgs.system}."0.16.0";
-            }
-          );
           devShell = forAllSystems (
             pkgs:
             pkgs.mkShell {
               nativeBuildInputs = with pkgs; [
                 nixfmt-rfc-style
-                inputs.zig-overlay.packages.${pkgs.system}."0.16.0"
+                shellcheck
+                jq
+                curl
               ];
-
-              NANOBREW_SRC = nanobrew-src;
             }
           );
           githubActions = inputs.nix-github-actions.lib.mkGithubMatrix {

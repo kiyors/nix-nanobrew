@@ -3,10 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nanobrew-src = {
-      url = "github:justrach/nanobrew";
-      flake = false;
-    };
+    # Only used by `nanobrew-from-source`.
     zig-overlay = {
       url = "github:mitchellh/zig-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -17,49 +14,66 @@
     {
       self,
       nixpkgs,
-      nanobrew-src,
       zig-overlay,
     }:
     let
+      inherit (nixpkgs) lib;
+
       supportedSystems = [
         "x86_64-darwin"
         "aarch64-darwin"
         "x86_64-linux"
         "aarch64-linux"
       ];
-      forAllSystems = f: nixpkgs.lib.genAttrs supportedSystems (system: f system);
+      forAllSystems = lib.genAttrs supportedSystems;
+
+      sources = lib.importJSON ./pkgs/nanobrew/sources.json;
+
+      # The Zig release upstream CI used for the pinned nanobrew tag.
+      zigFor =
+        system:
+        zig-overlay.packages.${system}.${sources.zig}
+          or (throw "zig-overlay has no Zig ${sources.zig}; update the zig-overlay input");
+
+      mkPackages =
+        system:
+        import ./pkgs {
+          inherit (nixpkgs.legacyPackages.${system}) callPackage;
+          zig = zigFor system;
+        };
 
       ci = (import ./ci/flake-compat.nix).makeCi {
-        inherit self nanobrew-src;
+        inherit self mkPackages;
       };
 
       nix-nanobrew-module =
         { pkgs, lib, ... }:
         {
-          imports = [
-            ./modules
-          ];
-          nix-nanobrew.package = lib.mkOptionDefault (self.packages.${pkgs.system}.nanobrew);
+          imports = [ ./modules ];
+          nix-nanobrew.package =
+            lib.mkOptionDefault
+              self.packages.${pkgs.stdenv.hostPlatform.system}.nanobrew;
         };
     in
     {
+      # nix-nanobrew is macOS-only (casks, the App Store and nix-darwin
+      # activation), so there is no NixOS module. The packages still
+      # build for Linux.
       darwinModules = {
         nix-nanobrew = nix-nanobrew-module;
         default = nix-nanobrew-module;
       };
 
-      nixosModules = {
-        nix-nanobrew = nix-nanobrew-module;
-        default = nix-nanobrew-module;
-      };
-
-      packages = forAllSystems (system: {
-        nanobrew = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/nanobrew {
-          inherit nanobrew-src;
-          zig = zig-overlay.packages.${system}."0.16.0";
-        };
-        default = self.packages.${system}.nanobrew;
-      });
+      packages = forAllSystems (
+        system:
+        let
+          pkgs' = mkPackages system;
+        in
+        pkgs'
+        // {
+          default = pkgs'.nanobrew;
+        }
+      );
 
       inherit (ci) devShell ciTests githubActions;
     };

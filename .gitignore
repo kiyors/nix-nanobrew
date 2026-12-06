@@ -11,3 +11,6 @@ result*
 *~
 *.swp
 
+
+# local rebuild logs
+switch.log

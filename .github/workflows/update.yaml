@@ -1,0 +1,43 @@
+name: Update nanobrew
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: samueldr/lix-gha-installer-action@v2025-10-27
+      - name: Pin the latest nanobrew release
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./scripts/update-nanobrew.sh
+          echo "version=$(jq -r .version pkgs/nanobrew/sources.json)" >> "$GITHUB_OUTPUT"
+      - name: Update zig-overlay if the release needs a newer Zig
+        run: |
+          zig=$(jq -r .zig pkgs/nanobrew/sources.json)
+          if ! nix eval --raw ".#packages.x86_64-linux.nanobrew-from-source.version" >/dev/null 2>&1; then
+            echo "Zig $zig not in the locked zig-overlay; updating it"
+            nix flake update zig-overlay
+          fi
+      - name: Build
+        run: nix build -L .#nanobrew .#nanobrew-from-source
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: update/nanobrew
+          commit-message: "nanobrew: ${{ steps.update.outputs.version }}"
+          title: "nanobrew: ${{ steps.update.outputs.version }}"
+          body: |
+            Pins nanobrew ${{ steps.update.outputs.version }}.
+
+            Changelog: https://github.com/justrach/nanobrew/releases/tag/v${{ steps.update.outputs.version }}
+          delete-branch: true

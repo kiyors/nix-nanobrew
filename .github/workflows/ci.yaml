@@ -38,3 +38,15 @@ jobs:
           export NIX_NANOBREW_CI=1
           ci_script=$(nix build -L '.#${{ matrix.attr }}' --print-out-paths)
           "$ci_script"
+  build:
+    name: Build packages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: samueldr/lix-gha-installer-action@v2025-10-27
+      - name: Build prebuilt and from-source nanobrew
+        run: nix build -L .#nanobrew .#nanobrew-from-source

@@ -1,41 +1,32 @@
-# Genuine nanobrew configuration example
-#
-# This file demonstrates a clean, declarative setup for nanobrew.
-# This config uses the 'nix-nanobrew' namespace directly.
-
-{ config, lib, ... }:
-let
-  # Extract the primary user if on nix-darwin
-  user = if config.system ? primaryUser then config.system.primaryUser else "yourname";
-in
+# A typical nix-nanobrew configuration.
+{ ... }:
 {
   nix-nanobrew = {
     enable = true;
-    user = user;
-    autoMigrate = true; # Reconcile existing packages
+    # user defaults to system.primaryUser
 
     onActivation = {
-      cleanup = "uninstall"; # Genuine declarative cleanup: remove from config = remove from system
+      cleanup = "uninstall"; # remove formulae and casks that are not listed
       upgrade = true;
     };
 
-    # Declarative package lists
     brews = [
       "jq"
       "wget"
-      "ffmpeg"
       "ripgrep"
-      "netbirdio/tap/netbird"
-      "Arthur-Ficial/tap/apfel"
+      "netbirdio/tap/netbird" # tap formulae: user/tap/name
     ];
 
     casks = [
       "iina"
       "raycast"
-      "spotify"
-      "obsidian"
-      "visual-studio-code"
       "mhaeuser/mhaeuser/battery-toolkit"
     ];
+
+    # Needs an App Store sign-in. Removing an entry does not uninstall the app.
+    masApps = {
+      Xcode = 497799835;
+      TestFlight = 899247664;
+    };
   };
 }
