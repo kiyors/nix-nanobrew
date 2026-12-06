@@ -10,6 +10,10 @@
 }:
 let
   sources = lib.importJSON ./sources.json;
+
+  # Like upstream's Linux release, build a static musl binary: Zig would
+  # otherwise use the FHS dynamic loader path, which Nix does not have.
+  zigTargetFlag = lib.optionalString stdenv.hostPlatform.isLinux "-Dtarget=${stdenv.hostPlatform.parsed.cpu.name}-linux-musl";
 in
 stdenv.mkDerivation {
   pname = "nanobrew";
@@ -31,7 +35,7 @@ stdenv.mkDerivation {
   buildPhase = ''
     runHook preBuild
     export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
-    zig build -Doptimize=ReleaseFast
+    zig build -Doptimize=ReleaseFast ${zigTargetFlag}
     runHook postBuild
   '';
 
