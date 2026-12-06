@@ -62,8 +62,9 @@ After the rest of the system is activated, as root:
 4. `brews` and `casks` that are not installed yet are installed with `nb bundle install`. When everything is installed, nothing is fetched from the network. With `autoMigrate`, Homebrew's copies of the listed formulae are then removed.
 5. `masApps` that are not installed yet are installed with [`mas`](https://github.com/mas-cli/mas).
 6. With `onActivation.cleanup = "uninstall"`, formulae and casks that are not listed are uninstalled, along with formulae that only they needed.
+7. With `onActivation.cleanupCache`, `nb cleanup` frees nanobrew's download cache.
 
-A failure in steps 2–6 is listed at the end of the output but does not stop the activation, unless `onActivation.failOnError = true`.
+A failure in steps 2–7 is listed at the end of the output but does not stop the activation, unless `onActivation.failOnError = true`.
 
 ## Options
 
@@ -83,6 +84,7 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `onActivation.autoUpdate` | `false` | Run `nb update-registry`. |
 | `onActivation.upgrade` | `false` | Run `nb upgrade` (formulae and casks) and `mas upgrade` for `masApps`. |
 | `onActivation.cleanup` | `"none"` | `"uninstall"` removes formulae and casks that are not listed. |
+| `onActivation.cleanupCache` | `false` | Run `nb cleanup` at the end: deletes downloaded bottles and casks, cached API data and unused store entries. Installed packages are not touched. |
 | `onActivation.failOnError` | `false` | Fail the activation when an install, upgrade or removal fails. |
 | `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells, after other shell setup, so it also comes before Homebrew's `brew shellenv`. |
 

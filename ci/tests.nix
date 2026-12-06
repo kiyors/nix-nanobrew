@@ -116,6 +116,7 @@ in
         enable = true;
         brews = [ "jq" ];
         onActivation.cleanup = "uninstall";
+        onActivation.cleanupCache = true;
         onActivation.failOnError = true;
       };
 

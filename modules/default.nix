@@ -12,8 +12,9 @@
 #      With autoMigrate, Homebrew's copies of listed formulae are then removed.
 #   5. `masApps` are installed with `mas`.
 #   6. Optionally, formulae and casks not listed are uninstalled.
+#   7. Optionally, the download cache is cleaned up (`nb cleanup`).
 #
-# A failure in steps 2-6 is reported but does not abort the activation.
+# A failure in steps 2-7 is reported but does not abort the activation.
 
 {
   pkgs,
@@ -346,6 +347,12 @@ let
       fi
     ''}
 
+    # 7. Free the download cache
+    ${lib.optionalString cfg.onActivation.cleanupCache ''
+      echo "Cleaning up the nanobrew download cache..."
+      nb cleanup || fail "nb cleanup failed"
+    ''}
+
     if [[ ''${#FAILURES[@]} -gt 0 ]]; then
       >&2 echo "nix-nanobrew: finished with ''${#FAILURES[@]} problem(s):"
       for f in "''${FAILURES[@]}"; do
@@ -486,6 +493,16 @@ in
           "uninstall"
         ];
         default = "none";
+      };
+      cleanupCache = lib.mkOption {
+        description = ''
+          Whether to run `nb cleanup` at the end of activation. It deletes
+          downloaded bottles and casks, cached API data and temporary files,
+          and store entries no installed package uses. Installed packages are
+          not touched; nanobrew downloads files again when it needs them.
+        '';
+        type = types.bool;
+        default = false;
       };
       failOnError = lib.mkOption {
         description = ''
