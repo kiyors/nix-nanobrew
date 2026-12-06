@@ -119,4 +119,16 @@ in
       '';
     }
   );
+
+  # Builds the documented example without activating it (it installs
+  # GUI apps and needs an App Store sign-in).
+  example = makeTest (
+    { config, lib, ... }:
+    {
+      imports = [ (self + "/examples/nanobrew.nix") ];
+      ci.script = lib.mkForce ''
+        >&2 echo "Built ${config.system.build.toplevel}"
+      '';
+    }
+  );
 }

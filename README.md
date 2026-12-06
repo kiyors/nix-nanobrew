@@ -64,11 +64,11 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `brews` | `[ ]` | Formulae. Tap formulae are written `user/tap/name`. |
 | `casks` | `[ ]` | Casks. Tap casks are written `user/tap/name`. |
 | `masApps` | `{ }` | Mac App Store apps as `name = id`. Needs an App Store sign-in. Removed entries are not uninstalled. |
-| `masPackage` | `pkgs.mas` | The `mas` package (4.1 or newer). |
+| `masPackage` | `pkgs.mas` | The `mas` package. mas 4.1 and newer install as root, older versions as `user`. |
 | `autoMigrate` | `false` | Copy packages from an existing Homebrew installation, once. |
 | `extraEnv` | `{ }` | Extra environment variables for `nb` and `mas` during activation. |
 | `onActivation.autoUpdate` | `false` | Run `nb update-registry`. |
-| `onActivation.upgrade` | `false` | Run `nb upgrade` (formulae and casks). |
+| `onActivation.upgrade` | `false` | Run `nb upgrade` (formulae and casks) and `mas upgrade` for `masApps`. |
 | `onActivation.cleanup` | `"none"` | `"uninstall"` removes formulae and casks that are not listed. |
 | `onActivation.failOnError` | `false` | Fail the activation when an install, upgrade or removal fails. |
 | `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells. |

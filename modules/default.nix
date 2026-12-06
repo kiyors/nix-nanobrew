@@ -47,6 +47,27 @@ let
     )
   );
 
+  # Prepend the nanobrew bin directory once, like `brew shellenv`.
+  shellInit = ''
+    case ":$PATH:" in
+      *":${nanobrewPrefix}/bin:"*) ;;
+      *) export PATH="${nanobrewPrefix}/bin:$PATH" ;;
+    esac
+  '';
+
+  # Short names of the packages nix-darwin's homebrew module also installs,
+  # to warn about packages managed by both.
+  shortName = name: lib.last (lib.splitString "/" name);
+  homebrewNames =
+    kind:
+    map (p: shortName (if builtins.isAttrs p then p.name else p)) (config.homebrew.${kind} or [ ]);
+  overlap =
+    lib.concatMap (kind: lib.intersectLists (homebrewNames kind) (map shortName cfg.${kind}))
+      [
+        "brews"
+        "casks"
+      ];
+
   extraEnvArgs = lib.escapeShellArgs (
     lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnv
   );
@@ -87,6 +108,23 @@ let
     }
     nb() {
       as_user "$NB" "$@"
+    }
+    ${
+      if lib.versionAtLeast (cfg.masPackage.version or "0") "4.1" then
+        ''
+          # mas 4.1+ installs as root and reads the App Store account of the
+          # user it was invoked for through sudo.
+          mas_install() {
+            SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" "$@"
+          }
+        ''
+      else
+        ''
+          # mas before 4.1 installs as the signed-in user.
+          mas_install() {
+            as_user "$MAS" "$@"
+          }
+        ''
     }
 
     echo "━━━ nanobrew $NB_VERSION ━━━"
@@ -145,15 +183,17 @@ let
         lib.mapAttrsToList (name: id: ''
           if ! grep -qx ${toString id} <<<"$INSTALLED_MAS"; then
             echo ${lib.escapeShellArg "Installing ${name} (${toString id})..."}
-            # mas needs root to install, and reads the App Store account
-            # of the user it was invoked for through sudo.
-            if ! SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" install ${toString id} \
-              && ! SUDO_USER="$NB_USER" SUDO_UID="$NB_UID" SUDO_GID="$NB_GID" "$MAS" get ${toString id}; then
+            # `install` covers apps already owned; `purchase` gets free ones.
+            if ! mas_install install ${toString id} && ! mas_install purchase ${toString id}; then
               fail ${lib.escapeShellArg "could not install ${name} (${toString id}) from the App Store; are you signed in?"}
             fi
           fi
         '') cfg.masApps
       )}
+      ${lib.optionalString cfg.onActivation.upgrade ''
+        echo "Upgrading Mac App Store apps..."
+        mas_install upgrade ${lib.escapeShellArgs (map toString (builtins.attrValues cfg.masApps))} || fail "mas upgrade failed"
+      ''}
     ''}
 
     # 6. Uninstall formulae and casks that are not listed
@@ -386,9 +426,9 @@ in
         Packages migrated from Homebrew that are not in nix-nanobrew.brews or
         nix-nanobrew.casks will be uninstalled on the same activation.
       ''
-      ++ lib.optional (cfg.masApps != { } && lib.versionOlder (cfg.masPackage.version or "0") "4.1") ''
-        nix-nanobrew: masApps needs mas 4.1 or newer to install apps during
-        activation (as root); ''${cfg.masPackage.name} is older.
+      ++ lib.optional ((config.homebrew.enable or false) && overlap != [ ]) ''
+        nix-nanobrew: these packages are in both homebrew and nix-nanobrew:
+        ${lib.concatStringsSep ", " overlap}. Install each with only one of them.
       ''
       ++ lib.optional (config.nix-homebrew.enable or false) ''
         nix-nanobrew: nix-homebrew is also enabled, so /opt/homebrew belongs to
@@ -396,12 +436,8 @@ in
         bottles with hardcoded paths; those bottles will see Homebrew's files.
       '';
 
-    programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration ''
-      export PATH="${nanobrewPrefix}/bin:$PATH"
-    '';
-    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration ''
-      export PATH="${nanobrewPrefix}/bin:$PATH"
-    '';
+    programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration shellInit;
+    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration shellInit;
     programs.fish.interactiveShellInit = lib.mkIf cfg.enableFishIntegration ''
       fish_add_path --prepend ${nanobrewPrefix}/bin
     '';
