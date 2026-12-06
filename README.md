@@ -84,7 +84,7 @@ A failure in steps 2–6 is listed at the end of the output but does not stop th
 | `onActivation.upgrade` | `false` | Run `nb upgrade` (formulae and casks) and `mas upgrade` for `masApps`. |
 | `onActivation.cleanup` | `"none"` | `"uninstall"` removes formulae and casks that are not listed. |
 | `onActivation.failOnError` | `false` | Fail the activation when an install, upgrade or removal fails. |
-| `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells. |
+| `enable{Bash,Zsh,Fish}Integration` | `true` | Put `/opt/nanobrew/prefix/bin` first on `PATH` in interactive shells, after other shell setup, so it also comes before Homebrew's `brew shellenv`. |
 
 ## Moving from Homebrew
 

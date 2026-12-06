@@ -45,12 +45,17 @@ let
   nameChars = "[A-Za-z0-9@._+-]+";
   packageName = types.strMatching "${nameChars}(/${nameChars}/${nameChars})?";
 
-  # Prepend the nanobrew bin directory once, like `brew shellenv`.
+  # Put the nanobrew bin directory first (moving it if it is already in
+  # PATH), so nanobrew's packages win over Homebrew's, which `brew shellenv`
+  # also puts first. Runs after other shell init (mkAfter).
   shellInit = ''
-    case ":$PATH:" in
-      *":${nanobrewPrefix}/bin:"*) ;;
-      *) export PATH="${nanobrewPrefix}/bin:$PATH" ;;
-    esac
+    _nb_bin=${nanobrewPrefix}/bin
+    PATH=":$PATH:"
+    PATH="''${PATH//:$_nb_bin:/:}"
+    PATH="''${PATH#:}"
+    PATH="''${PATH%:}"
+    export PATH="$_nb_bin''${PATH:+:$PATH}"
+    unset _nb_bin
   '';
 
   # Short names of the packages nix-darwin's homebrew module also installs,
@@ -537,11 +542,13 @@ in
       ${lib.concatStringsSep ", " overlap}. Install each with only one of them.
     '';
 
-    programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration shellInit;
-    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration shellInit;
-    programs.fish.interactiveShellInit = lib.mkIf cfg.enableFishIntegration ''
-      fish_add_path --global --prepend ${nanobrewPrefix}/bin
-    '';
+    programs.bash.interactiveShellInit = lib.mkIf cfg.enableBashIntegration (lib.mkAfter shellInit);
+    programs.zsh.interactiveShellInit = lib.mkIf cfg.enableZshIntegration (lib.mkAfter shellInit);
+    programs.fish.interactiveShellInit = lib.mkIf cfg.enableFishIntegration (
+      lib.mkAfter ''
+        fish_add_path --global --prepend --move ${nanobrewPrefix}/bin
+      ''
+    );
 
     environment.systemPackages = [ cfg.package ];
     environment.variables = {
