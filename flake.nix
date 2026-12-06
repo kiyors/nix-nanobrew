@@ -103,10 +103,20 @@
             touch $out
           '';
 
-          shellcheck = pkgs.runCommandLocal "check-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
-            shellcheck ${self}/scripts/*.sh ${self}/pkgs/nanobrew/nb-wrapper.sh
-            touch $out
-          '';
+          shellcheck =
+            let
+              mkScript =
+                name:
+                let
+                  text = ci.ciTests."${name}-unstable".config.nix-nanobrew._activationScriptText;
+                in
+                pkgs.writeText "setup-nanobrew-${name}.sh" text;
+            in
+            pkgs.runCommandLocal "check-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
+              shellcheck ${self}/scripts/*.sh ${self}/pkgs/nanobrew/nb-wrapper.sh
+              shellcheck -s bash ${mkScript "packages"} ${mkScript "migrate"} ${mkScript "example"}
+              touch $out
+            '';
 
           actionlint =
             pkgs.runCommandLocal "check-actionlint"

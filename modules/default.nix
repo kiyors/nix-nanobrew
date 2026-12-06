@@ -27,6 +27,8 @@ let
   inherit (lib) types;
 
   cfg = config.nix-nanobrew;
+  brews = lib.unique cfg.brews;
+  casks = lib.unique cfg.casks;
 
   # nixpkgs' minimum macOS version (darwinMinVersion).
   minMacosMajor = 14;
@@ -85,7 +87,7 @@ let
     lib.mapAttrsToList (name: value: "${name}=${value}") cfg.extraEnv
   );
 
-  setupNanobrew = pkgs.writeShellScript "setup-nanobrew" ''
+  setupNanobrewText = ''
     # shellcheck disable=SC2016,SC2034,SC2043,SC2209
     # No `set -e`: package failures are collected and reported at the end
     # instead of aborting the activation.
@@ -147,7 +149,8 @@ let
     echo "━━━ nanobrew $NB_VERSION ━━━"
 
     # 1. Initialize /opt/nanobrew
-    if [[ ! -d "${nanobrewPrefix}/Cellar" ]] || [[ "$(cat "${nixMarker}" 2>/dev/null)" != "$NB_VERSION" ]]; then
+    MARKER_VALUE="$NB_VERSION:$NB_UID:$NB_GID"
+    if [[ ! -d "${nanobrewPrefix}/Cellar" ]] || [[ "$(cat "${nixMarker}" 2>/dev/null)" != "$MARKER_VALUE" ]]; then
       echo "Initializing ${nanobrewRoot}..."
       # Without SUDO_USER, `nb init` leaves ownership to us.
       if ! env -u SUDO_USER "$NB" init; then
@@ -156,7 +159,7 @@ let
       fi
       chown -R "$NB_UID:$NB_GID" "${nanobrewRoot}"
       rm -f "${keepInHomebrewFile}"
-      printf '%s\n' "$NB_VERSION" > "${nixMarker}"
+      printf '%s\n' "$MARKER_VALUE" > "${nixMarker}"
     fi
 
     # nanobrew checks for a new release once a day and tells you to run
@@ -178,14 +181,14 @@ let
     NB_CASKS=""
 
     # 2. Move listed casks from Homebrew to nanobrew
-    ${lib.optionalString (cfg.autoMigrate && cfg.casks != [ ]) ''
+    ${lib.optionalString (cfg.autoMigrate && casks != [ ]) ''
       if [[ -x "$BREW" ]]; then
         if NB_CASKS=$(nb_casks); then
           NB_CASKS_LOADED=1
         else
           NB_CASKS=""
         fi
-        for cask in ${lib.escapeShellArgs cfg.casks}; do
+        for cask in ${lib.escapeShellArgs casks}; do
           short="''${cask##*/}"
           [[ -d "${homebrewPrefix}/Caskroom/$short" ]] || continue
           grep -Fqx -- "$short" <<<"$NB_CASKS" && continue
@@ -234,18 +237,18 @@ let
     ''}
 
     # 4. Install brews and casks
-    ${lib.optionalString (cfg.brews != [ ] || cfg.casks != [ ]) ''
+    ${lib.optionalString (brews != [ ] || casks != [ ]) ''
       # Only missing packages go into the bundle, so a no-op activation makes
       # no network requests. Formulae are checked in nanobrew's Cellar (as
       # `nb bundle` does) and casks in its database.
       BUNDLE=""
-      for brew in ${lib.escapeShellArgs cfg.brews}; do
+      for brew in ${lib.escapeShellArgs brews}; do
         [[ -d "${nanobrewPrefix}/Cellar/''${brew##*/}" ]] || BUNDLE+="brew \"$brew\""$'\n'
       done
       if [[ "$NB_CASKS_LOADED" -eq 0 ]]; then
         NB_CASKS=$(nb_casks) || NB_CASKS=""
       fi
-      for cask in ${lib.escapeShellArgs cfg.casks}; do
+      for cask in ${lib.escapeShellArgs casks}; do
         grep -Fqx -- "''${cask##*/}" <<<"$NB_CASKS" && continue
         ${lib.optionalString cfg.autoMigrate ''
           # Could not be moved from Homebrew (reported above); nanobrew
@@ -272,12 +275,12 @@ let
       fi
     ''}
 
-    ${lib.optionalString (cfg.autoMigrate && cfg.brews != [ ]) ''
+    ${lib.optionalString (cfg.autoMigrate && brews != [ ]) ''
       # Remove Homebrew's copies of listed formulae that nanobrew now has.
       # Homebrew refuses while other Homebrew formulae still depend on one.
       if [[ -x "$BREW" ]]; then
         MOVED=0
-        for brew in ${lib.escapeShellArgs cfg.brews}; do
+        for brew in ${lib.escapeShellArgs brews}; do
           short="''${brew##*/}"
           [[ -d "${homebrewPrefix}/Cellar/$short" && -d "${nanobrewPrefix}/Cellar/$short" ]] || continue
           echo "Removing Homebrew's copy of $brew (now installed by nanobrew)..."
@@ -322,18 +325,20 @@ let
       # Match by full name and by short name, so "user/tap/foo" matches an
       # installed "foo" and the other way round.
       declare -A WANT_BREW=() WANT_CASK=() REMOVE_FAILED=()
-      for name in ${lib.escapeShellArgs cfg.brews}; do
+      for name in ${lib.escapeShellArgs brews}; do
         WANT_BREW["$name"]=1
         WANT_BREW["''${name##*/}"]=1
       done
-      for name in ${lib.escapeShellArgs cfg.casks}; do
+      for name in ${lib.escapeShellArgs casks}; do
         WANT_CASK["$name"]=1
         WANT_CASK["''${name##*/}"]=1
       done
 
       # Removing a leaf can turn its dependencies into leaves, so repeat
       # until a pass removes nothing.
-      for _pass in 1 2 3 4 5 6 7 8 9 10; do
+      PASS=0
+      while [[ "$PASS" -lt 50 ]]; do
+        PASS=$((PASS + 1))
         if ! LEAVES_JSON=$(nb leaves --json); then
           fail "nb leaves failed; skipping formula cleanup"
           break
@@ -390,6 +395,8 @@ let
     fi
     echo "━━━ nanobrew: done ━━━"
   '';
+
+  setupNanobrew = pkgs.writeShellScript "setup-nanobrew" setupNanobrewText;
 in
 {
   options.nix-nanobrew = {
@@ -551,6 +558,13 @@ in
     enableZshIntegration = lib.mkEnableOption "nanobrew zsh integration" // {
       default = true;
     };
+
+    _activationScriptText = lib.mkOption {
+      type = types.str;
+      internal = true;
+      readOnly = true;
+      default = setupNanobrewText;
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -607,8 +621,11 @@ in
     }
     // lib.optionalAttrs (!cfg.telemetry) { NANOBREW_NO_TELEMETRY = "1"; };
 
-    # Also applies to nb during activation.
-    nix-nanobrew.extraEnv = lib.mkIf (!cfg.telemetry) { NANOBREW_NO_TELEMETRY = "1"; };
+    # Also applies to nb/brew during activation.
+    nix-nanobrew.extraEnv = lib.mkMerge [
+      (lib.mkIf (!cfg.telemetry) { NANOBREW_NO_TELEMETRY = "1"; })
+      (lib.mkIf cfg.autoMigrate { HOMEBREW_NO_AUTO_UPDATE = lib.mkDefault "1"; })
+    ];
 
     system.activationScripts.postActivation.text = lib.mkAfter ''
       ${setupNanobrew}
