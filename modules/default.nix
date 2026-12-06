@@ -62,13 +62,11 @@ let
     fi
   '';
 
-  zshShellInit =
-    shellInit
-    + ''
-      if [ -d "${nanobrewPrefix}/share/zsh/site-functions" ]; then
-        fpath=("${nanobrewPrefix}/share/zsh/site-functions" $fpath)
-      fi
-    '';
+  zshShellInit = shellInit + ''
+    if [ -d "${nanobrewPrefix}/share/zsh/site-functions" ]; then
+      fpath=("${nanobrewPrefix}/share/zsh/site-functions" $fpath)
+    fi
+  '';
 
   # Short names of the packages nix-darwin's homebrew module also installs,
   # to warn about packages managed by both.
