@@ -75,6 +75,44 @@
         }
       );
 
-      inherit (ci) devShell ciTests githubActions;
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
+
+      # `nix flake check` runs these (and builds the packages).
+      checks = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          inherit (self.packages.${system}) nanobrew;
+
+          formatting = pkgs.runCommandLocal "check-formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+            cd ${self}
+            find . -name '*.nix' -not -path './nix-homebrew/*' -print0 | xargs -0 nixfmt --check
+            touch $out
+          '';
+
+          shellcheck = pkgs.runCommandLocal "check-shellcheck" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
+            shellcheck ${self}/scripts/*.sh ${self}/pkgs/nanobrew/nb-wrapper.sh
+            touch $out
+          '';
+
+          actionlint =
+            pkgs.runCommandLocal "check-actionlint"
+              {
+                nativeBuildInputs = [
+                  pkgs.actionlint
+                  pkgs.shellcheck
+                ];
+              }
+              ''
+                cd ${self}
+                actionlint .github/workflows/*.yaml
+                touch $out
+              '';
+        }
+      );
+
+      inherit (ci) devShells ciTests githubActions;
     };
 }

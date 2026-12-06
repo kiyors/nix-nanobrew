@@ -97,11 +97,23 @@ nix flake update nix-nanobrew
 darwin-rebuild switch --flake .
 ```
 
-In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) pins the latest release (binaries, source and Zig version), and the [update workflow](.github/workflows/update.yaml) runs it every Monday and opens a pull request.
+In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) pins the latest release (binaries, source and Zig version), and the [update workflow](.github/workflows/update.yaml) runs it every Monday and opens a pull request. The same workflow also opens a pull request that updates both lock files.
 
 ## Using it next to nix-homebrew
 
 Both can be enabled at once: nix-nanobrew skips nix-darwin's Homebrew check. nanobrew normally links `/opt/homebrew` to its own prefix, because some bottles have that path built in. When Homebrew owns `/opt/homebrew`, those bottles see Homebrew's files instead, and nix-nanobrew prints a warning.
+
+## Development
+
+```sh
+nix develop          # nixfmt-tree, shellcheck, actionlint, jq
+nix fmt              # format all Nix files
+nix flake check      # formatting, shellcheck, actionlint and the package build
+```
+
+CI runs those checks, evaluates every system, builds both packages natively on macOS (Apple Silicon and Intel) and Linux (x86_64 and ARM), and activates real nix-darwin systems with nix-nanobrew against nixpkgs unstable and 25.11.
+
+Pull requests opened by the update workflow with the default `GITHUB_TOKEN` do not start CI. Add a fine-grained token with contents and pull-requests write access as the `UPDATE_TOKEN` repository secret to fix that.
 
 ## License
 

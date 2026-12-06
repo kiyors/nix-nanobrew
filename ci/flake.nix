@@ -41,7 +41,9 @@
 
       githubPlatforms = {
         "aarch64-darwin" = "macos-26";
-        "x86_64-darwin" = "macos-26";
+        # A real Intel runner: x86_64-darwin on Apple Silicon would only
+        # test Rosetta, and is slow.
+        "x86_64-darwin" = "macos-15-intel";
         "x86_64-linux" = "ubuntu-latest";
         "aarch64-linux" = "ubuntu-latest";
       };
@@ -110,17 +112,17 @@
         in
         {
           inherit ciTests;
-          devShell = forAllSystems (
-            pkgs:
-            pkgs.mkShell {
+          devShells = forAllSystems (pkgs: {
+            default = pkgs.mkShell {
               nativeBuildInputs = with pkgs; [
-                nixfmt-rfc-style
+                nixfmt-tree
                 shellcheck
+                actionlint
                 jq
                 curl
               ];
-            }
-          );
+            };
+          });
           githubActions = inputs.nix-github-actions.lib.mkGithubMatrix {
             checks = ciScripts;
             platforms = githubPlatforms;

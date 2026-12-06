@@ -2,31 +2,84 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  nix-matrix:
+  # Fast checks on Linux before any macOS runner starts.
+  lint:
+    name: Lint and evaluate
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: samueldr/lix-gha-installer-action@v2025-10-27
-      - id: set-matrix
-        name: Generate Nix Matrix
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: samueldr/lix-gha-installer-action@v2026-06-15
+
+      # Formatting, shellcheck, actionlint and the Linux package build.
+      - name: nix flake check
+        run: nix flake check -L
+
+      # Evaluates every system's packages and every nix-darwin test
+      # configuration, so evaluation errors fail here instead of on macOS.
+      - name: Evaluate all systems
         run: |
-          set -Eeu
-          matrix="$(nix eval --json '.#githubActions.matrix')"
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
-  check:
-    name: ${{ matrix.name }} (${{ matrix.system }})
-    needs: nix-matrix
+          nix flake check --all-systems --no-build
+          nix eval --json .#githubActions.checks \
+            --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: t: t.drvPath))' >/dev/null
+
+      - name: Generate test matrix
+        id: matrix
+        run: echo "matrix=$(nix eval --json .#githubActions.matrix)" >> "$GITHUB_OUTPUT"
+
+  # Builds both packages natively on each platform. The install check runs
+  # the binary, so this proves every release asset actually starts.
+  build:
+    name: Build (${{ matrix.system }})
+    needs: lint
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
-      matrix: ${{fromJSON(needs.nix-matrix.outputs.matrix)}}
+      fail-fast: false
+      matrix:
+        include:
+          - { system: aarch64-darwin, os: macos-latest }
+          - { system: x86_64-darwin, os: macos-15-intel }
+          - { system: x86_64-linux, os: ubuntu-latest }
+          - { system: aarch64-linux, os: ubuntu-24.04-arm }
     steps:
-      - uses: actions/checkout@v4
-      - uses: samueldr/lix-gha-installer-action@v2025-10-27
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: samueldr/lix-gha-installer-action@v2026-06-15
+      - name: Build prebuilt and from-source nanobrew
+        run: nix build -L .#packages.${{ matrix.system }}.nanobrew .#packages.${{ matrix.system }}.nanobrew-from-source
+
+  # Activates real nix-darwin systems with nix-nanobrew on macOS runners.
+  test:
+    name: ${{ matrix.name }} (${{ matrix.system }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.lint.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: samueldr/lix-gha-installer-action@v2026-06-15
 
       - name: Set up /run for nix-darwin
         run: |
@@ -34,19 +87,8 @@ jobs:
           sudo /System/Library/Filesystems/apfs.fs/Contents/Resources/apfs.util -t || true
 
       - name: Run test
+        env:
+          NIX_NANOBREW_CI: "1"
         run: |
-          export NIX_NANOBREW_CI=1
           ci_script=$(nix build -L '.#${{ matrix.attr }}' --print-out-paths)
           "$ci_script"
-  build:
-    name: Build packages (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: samueldr/lix-gha-installer-action@v2025-10-27
-      - name: Build prebuilt and from-source nanobrew
-        run: nix build -L .#nanobrew .#nanobrew-from-source

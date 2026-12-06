@@ -1,4 +1,4 @@
-name: Update nanobrew
+name: Update
 
 on:
   schedule:
@@ -9,12 +9,20 @@ permissions:
   contents: write
   pull-requests: write
 
+# Pull requests opened with the default GITHUB_TOKEN do not trigger the CI
+# workflow. Add a fine-grained token with contents and pull-requests write
+# access as the UPDATE_TOKEN secret to have CI run on them automatically.
+# Without it, close and reopen the pull request to start CI.
+
 jobs:
-  update:
+  nanobrew:
+    name: nanobrew release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: samueldr/lix-gha-installer-action@v2025-10-27
+      - uses: actions/checkout@v7
+      - uses: samueldr/lix-gha-installer-action@v2026-06-15
+
       - name: Pin the latest nanobrew release
         id: update
         env:
@@ -22,22 +30,57 @@ jobs:
         run: |
           ./scripts/update-nanobrew.sh
           echo "version=$(jq -r .version pkgs/nanobrew/sources.json)" >> "$GITHUB_OUTPUT"
-      - name: Update zig-overlay if the release needs a newer Zig
+          echo "zig=$(jq -r .zig pkgs/nanobrew/sources.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Update zig-overlay if it lacks the Zig version
         run: |
-          zig=$(jq -r .zig pkgs/nanobrew/sources.json)
-          if ! nix eval --raw ".#packages.x86_64-linux.nanobrew-from-source.version" >/dev/null 2>&1; then
-            echo "Zig $zig not in the locked zig-overlay; updating it"
+          # Evaluating drvPath forces the zig-overlay lookup.
+          if ! nix eval --raw .#packages.x86_64-linux.nanobrew-from-source.drvPath >/dev/null 2>&1; then
+            echo "Zig ${{ steps.update.outputs.zig }} is not in the locked zig-overlay; updating it"
             nix flake update zig-overlay
           fi
+
       - name: Build
         run: nix build -L .#nanobrew .#nanobrew-from-source
-      - uses: peter-evans/create-pull-request@v7
+
+      - uses: peter-evans/create-pull-request@v8
         with:
+          token: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
           branch: update/nanobrew
+          delete-branch: true
           commit-message: "nanobrew: ${{ steps.update.outputs.version }}"
           title: "nanobrew: ${{ steps.update.outputs.version }}"
           body: |
-            Pins nanobrew ${{ steps.update.outputs.version }}.
+            Pins nanobrew ${{ steps.update.outputs.version }} (Zig ${{ steps.update.outputs.zig }} for the source build).
 
             Changelog: https://github.com/justrach/nanobrew/releases/tag/v${{ steps.update.outputs.version }}
+
+  flake-lock:
+    name: flake.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: samueldr/lix-gha-installer-action@v2026-06-15
+
+      # Root: nixpkgs and zig-overlay used to build the packages.
+      # ci/: the nixpkgs and nix-darwin releases the tests run against.
+      - name: Update lock files
+        run: |
+          nix flake update
+          nix flake update --flake ./ci
+
+      - name: Check
+        run: |
+          nix flake check -L
+          nix eval --json .#githubActions.checks \
+            --apply 'builtins.mapAttrs (_: builtins.mapAttrs (_: t: t.drvPath))' >/dev/null
+
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: update/flake-lock
           delete-branch: true
+          commit-message: "flake.lock: update"
+          title: "flake.lock: update"
+          body: Updates the root and CI flake inputs.
