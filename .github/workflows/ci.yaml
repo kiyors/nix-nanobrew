@@ -82,7 +82,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: samueldr/lix-gha-installer-action@v2026-06-15
-      - uses: DeterminateSystems/magic-nix-cache-action@main
+      # Omit magic-nix-cache-action here: nix-darwin activation replaces and
+      # reloads org.nixos.nix-daemon, which hangs at "waiting for nix-daemon"
+      # while magic-nix-cache holds a daemon connection.
 
       - name: Set up /run for nix-darwin
         run: |
