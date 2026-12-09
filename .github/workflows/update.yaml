@@ -43,7 +43,9 @@ jobs:
       - name: Build
         run: nix build -L .#nanobrew .#nanobrew-from-source
 
-      - uses: peter-evans/create-pull-request@v8
+      - name: Create pull request
+        id: pr
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
           branch: update/nanobrew
@@ -54,6 +56,16 @@ jobs:
             Pins nanobrew ${{ steps.update.outputs.version }} (Zig ${{ steps.update.outputs.zig }} for the source build).
 
             Changelog: https://github.com/justrach/nanobrew/releases/tag/v${{ steps.update.outputs.version }}
+
+      - name: Auto-merge pull request
+        if: steps.pr.outputs.pull-request-number && (steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated')
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+        run: |
+          if ! gh pr merge "$PR_NUMBER" --auto --squash --delete-branch; then
+            gh pr merge "$PR_NUMBER" --squash --delete-branch
+          fi
 
   flake-lock:
     name: flake.lock
@@ -75,7 +87,9 @@ jobs:
           nix flake check -L
           nix eval --json .#ciScripts --apply 'builtins.mapAttrs (_: t: t.drvPath)' >/dev/null
 
-      - uses: peter-evans/create-pull-request@v8
+      - name: Create pull request
+        id: pr
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
           branch: update/flake-lock
@@ -83,3 +97,13 @@ jobs:
           commit-message: "flake.lock: update"
           title: "flake.lock: update"
           body: Updates the root and CI flake inputs.
+
+      - name: Auto-merge pull request
+        if: steps.pr.outputs.pull-request-number && (steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated')
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+        run: |
+          if ! gh pr merge "$PR_NUMBER" --auto --squash --delete-branch; then
+            gh pr merge "$PR_NUMBER" --squash --delete-branch
+          fi

@@ -122,7 +122,7 @@ nix flake update nix-nanobrew
 darwin-rebuild switch --flake .
 ```
 
-In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) pins the latest release (binaries, source and Zig version), and the [update workflow](.github/workflows/update.yaml) runs it every Monday and opens a pull request. The same workflow also opens a pull request that updates both lock files.
+In this repository, [`scripts/update-nanobrew.sh`](scripts/update-nanobrew.sh) pins the latest release (binaries, source and Zig version), and the [update workflow](.github/workflows/update.yaml) runs it every Monday, opens a pull request, and auto-merges it. The same workflow also opens and auto-merges a pull request that updates both lock files.
 
 ## Using it next to nix-homebrew
 
